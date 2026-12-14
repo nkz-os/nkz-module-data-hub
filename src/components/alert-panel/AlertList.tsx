@@ -1,13 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from '@nekazari/sdk';
 import { getBaseUrl } from '../../services/datahubApi';
+import { alertIssuedAt } from './alertTime';
 
 interface Alert {
   id: string;
   alertType: string;
   description: string;
   severity: string;
-  observedAt: string;
+  dateIssued?: unknown;
+  observedAt?: unknown;
   status: string;
 }
 
@@ -29,7 +31,7 @@ export function AlertList({ tenantId, sensorId }: Props) {
     const params = new URLSearchParams({
       type: 'Alert',
       options: 'keyValues',
-      attrs: 'alertType,description,severity,observedAt,status',
+      attrs: 'alertType,description,severity,dateIssued,observedAt,status',
       q: `status==active${sensorId ? `;refSourceSensor=="${sensorId}"` : ''}`,
       limit: '100',
     });
@@ -97,7 +99,10 @@ export function AlertList({ tenantId, sensorId }: Props) {
                   {alertTypeLabel(alert.alertType)}
                 </span>
                 <span className="text-xs dh-text-muted">
-                  {new Date(alert.observedAt).toLocaleString()}
+                  {(() => {
+                    const issued = alertIssuedAt(alert as unknown as Record<string, unknown>);
+                    return issued ? new Date(issued).toLocaleString() : null;
+                  })()}
                 </span>
               </div>
               <p className="text-sm dh-text-secondary mt-1">{alert.description}</p>
