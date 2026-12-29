@@ -56,16 +56,23 @@ jobs:
         with:
           python-version: '3.11'
           cache: pip
-          cache-dependency-path: backend/requirements.txt
+          cache-dependency-path: backend/requirements*.txt
+
+      - name: Check compiled requirements
+        working-directory: backend
+        run: |
+          pip install uv==0.13.10
+          ./compile-requirements.sh --check
 
       - name: Backend smoke test
         run: |
-          pip install -r backend/requirements.txt
+          pip install --require-hashes -r backend/requirements.txt
           cd backend && python -c "from app.main import app; print('app import ok')"
 
       - name: Backend unit tests (pytest)
         run: |
-          pip install pytest pytest-asyncio
+          pip install --require-hashes -r backend/requirements-dev.txt
+          pip check
           cd backend && python -m pytest tests/ -v
 
   build-frontend:

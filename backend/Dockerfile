@@ -4,7 +4,8 @@ LABEL org.opencontainers.image.source=https://github.com/nkz-os/nkz-module-data-
 WORKDIR /app
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --require-hashes -r requirements.txt \
+    && pip check
 COPY app ./app
 ENV PYTHONPATH=/app
 EXPOSE 8000

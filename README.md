@@ -69,7 +69,8 @@ nkz-module-datahub/
 │   │   │   └── timeseries.py  # align, entity data, export
 │   │   └── main.py
 │   ├── Dockerfile
-│   └── requirements.txt
+│   ├── requirements.in       # what the backend asks for
+│   └── requirements.txt      # exact versions installed (compiled)
 ├── src/
 │   ├── components/
 │   │   └── DataTree.tsx      # entity / attribute sidebar
@@ -132,10 +133,12 @@ All `/api/datahub/*` endpoints forward `Authorization` and `X-Tenant-ID` to the 
 cd backend
 python3 -m venv .venv
 source .venv/bin/activate   # or .venv\Scripts\activate on Windows
-pip install -r requirements.txt
+pip install --require-hashes -r requirements.txt
 export PLATFORM_API_URL=https://your-api-domain
 uvicorn app.main:app --reload --port 8000
 ```
+
+To change a dependency, edit `requirements.in` and run `backend/compile-requirements.sh` (needs uv 0.13.10); add `--upgrade` or `--upgrade-package <name>` to move versions.
 
 ### Frontend (standalone)
 
