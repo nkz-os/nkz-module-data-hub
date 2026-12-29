@@ -4,6 +4,7 @@ Phase 5: BFF receives JSON from frontend, injects tenant from headers, POST/PATC
 """
 
 import os
+import re
 from typing import Any, Optional
 
 import httpx
@@ -11,6 +12,10 @@ from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
 
 router = APIRouter(prefix="/api/datahub", tags=["datahub"])
+
+WORKSPACE_TYPE = "DataHubWorkspace"
+# The id goes into an Orion path: only plain id characters.
+_WORKSPACE_ID_RE = re.compile(rf"urn:ngsi-ld:{WORKSPACE_TYPE}:[A-Za-z0-9._~:-]+")
 
 ORION_URL = os.getenv("ORION_URL", "").rstrip("/")
 # Fallback: if no direct Orion, use platform (api-gateway) which proxies to Orion
@@ -35,6 +40,15 @@ def _headers_orion(authorization: Optional[str], tenant: Optional[str]) -> dict:
     return h
 
 
+def _is_workspace(entity: Any) -> bool:
+    """True when a stored entity is only a workspace (short, compact or full type name)."""
+    types = entity.get("type") if isinstance(entity, dict) else None
+    types = types if isinstance(types, list) else [types]
+    return bool(types) and all(
+        isinstance(t, str) and re.split(r"[/#:]", t)[-1] == WORKSPACE_TYPE for t in types
+    )
+
+
 @router.post("/workspaces")
 async def post_workspace(
     request: Request,
@@ -45,7 +59,7 @@ async def post_workspace(
     """
     Create or update a DataHubWorkspace in Orion-LD.
     Frontend sends NGSI-LD payload (id, type, name, timeContext, layout).
-    Tenant is taken from NGSILD-Tenant or X-Tenant-ID. On 409 Conflict, PATCH the entity.
+    Tenant is taken from NGSILD-Tenant or X-Tenant-ID. On 409 Conflict, PATCH the entity if it is a workspace.
     """
     try:
         body = await request.json()
@@ -70,15 +84,16 @@ async def post_workspace(
     entity_id = body.get("id")
     if not entity_id or not isinstance(entity_id, str):
         return JSONResponse(content={"error": "id required"}, status_code=400)
-    if body.get("type") != "DataHubWorkspace":
+    if not _WORKSPACE_ID_RE.fullmatch(entity_id):
+        return JSONResponse(content={"error": "id must be a DataHubWorkspace id"}, status_code=400)
+    if body.get("type") != WORKSPACE_TYPE:
         return JSONResponse(content={"error": "type must be DataHubWorkspace"}, status_code=400)
 
     url = f"{base}/ngsi-ld/v1/entities"
     headers = _headers_orion(authorization, tenant)
 
-    # Inject @context for NGSI-LD strict compliance (Content-Type is application/ld+json)
-    if "@context" not in body:
-        body["@context"] = CONTEXT_URL
+    # Always the platform @context (Content-Type is application/ld+json): it decides what the type means
+    body["@context"] = CONTEXT_URL
 
     async with httpx.AsyncClient(timeout=15.0) as client:
         try:
@@ -92,6 +107,18 @@ async def post_workspace(
         if r.status_code == 201:
             return JSONResponse(content={"id": entity_id, "status": "created"}, status_code=201)
         if r.status_code == 409:
+            try:
+                current = await client.get(f"{url}/{entity_id}", headers=headers)
+                stored = current.json() if current.status_code == 200 else None
+            except Exception as e:
+                return JSONResponse(content={"error": f"Orion request failed: {e!s}"}, status_code=502)
+            if stored is None:
+                return JSONResponse(
+                    content={"error": "Existing entity could not be read", "status": current.status_code},
+                    status_code=502,
+                )
+            if not _is_workspace(stored):
+                return JSONResponse(content={"error": "id already in use"}, status_code=409)
             patch_url = f"{base}/ngsi-ld/v1/entities/{entity_id}/attrs"
             patch_body: dict = {"@context": CONTEXT_URL}
             if "name" in body:
