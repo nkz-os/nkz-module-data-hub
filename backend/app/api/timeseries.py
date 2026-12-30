@@ -9,6 +9,7 @@ import asyncio
 import io
 import math
 import os
+import re
 from datetime import datetime, timezone
 from typing import Any, Optional
 from urllib.parse import quote
@@ -219,16 +220,43 @@ async def _fetch_plant_series(
     }
 
 
+# A source names its adapter variable, TIMESERIES_ADAPTER_<SOURCE>_URL.
+_SOURCE_NAME = re.compile(r"[a-z0-9_]+")
+
+
 def _get_adapter_base_url(source: str) -> Optional[str]:
-    """Adapter base URL for a given source. timescale uses PLATFORM_API_URL; others from env or http://{source}:8000."""
+    """Adapter base URL for a configured source, else None.
+
+    timescale uses PLATFORM_API_URL; any other source only through its
+    TIMESERIES_ADAPTER_<SOURCE>_URL.
+    """
     s = (source or "timescale").strip().lower()
     if s == "timescale":
         return PLATFORM_API_URL or None
+    if not _SOURCE_NAME.fullmatch(s):
+        return None
     key = f"TIMESERIES_ADAPTER_{s.upper()}_URL"
     url = (os.getenv(key) or "").rstrip("/")
-    if url:
-        return url
-    return f"http://{source}:8000"
+    return url or None
+
+
+def _unconfigured_sources(series: list[dict]) -> list[str]:
+    """Non-timescale sources in `series` that have no configured adapter, sorted."""
+    return sorted(
+        {
+            s["source"]
+            for s in series
+            if s["source"] != "timescale" and _get_adapter_base_url(s["source"]) is None
+        }
+    )
+
+
+def _unknown_source_response(sources: list[str]) -> JSONResponse:
+    logger.warning("timeseries_source_not_configured", extra={"sources": sources})
+    return JSONResponse(
+        content={"error": "Unknown time series source", "sources": sources},
+        status_code=400,
+    )
 
 
 def _short_entity_name(entity_id: str, attribute: str) -> str:
@@ -606,6 +634,10 @@ async def proxy_timeseries_align(
             source = "timescale"
         series.append({"entity_id": str(eid), "attribute": str(attr), "source": source})
 
+    unknown = _unconfigured_sources(series)
+    if unknown:
+        return _unknown_source_response(unknown)
+
     sources = {s["source"] for s in series}
     single_timescale = sources == {"timescale"} and len(sources) == 1
 
@@ -914,14 +946,7 @@ async def proxy_timeseries_data(
     if source != "timescale":
         adapter_base = _get_adapter_base_url(source)
         if not adapter_base:
-            logger.warning(
-                "timeseries_adapter_not_configured",
-                extra={"source": source, "entity_id": entity_id},
-            )
-            return JSONResponse(
-                content={"error": f"No adapter configured for source: {source}"},
-                status_code=503,
-            )
+            return _unknown_source_response([source])
         try:
             body = {
                 "series": [{"entity_id": entity_id, "attribute": attrs_param, "source": source}],
@@ -1106,6 +1131,10 @@ async def proxy_export(
         if source in ("open-meteo", "aemet", "davis", "sentinel", "manual", "user", "calculated", "sensor"):
             source = "timescale"
         series.append({"entity_id": str(eid), "attribute": str(attr), "source": source})
+
+    unknown = _unconfigured_sources(series)
+    if unknown:
+        return _unknown_source_response(unknown)
 
     try:
         from datetime import datetime
