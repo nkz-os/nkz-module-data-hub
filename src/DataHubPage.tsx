@@ -8,6 +8,7 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from '@nekazari/sdk';
 import { useAuth, useEntities } from '@nekazari/module-kit';
+import { canManageIntegrations } from './services/integrationsAccess';
 import { Menu, X } from 'lucide-react';
 import { DataTree } from './components/DataTree';
 import { CapabilityCatalog } from './components/CapabilityCatalog';
@@ -35,7 +36,8 @@ function defaultTimeContext(): GlobalTimeContext {
 
 const DataHubPageInner: React.FC = () => {
   const { t } = useTranslation('datahub');
-  const { tenantName, isAuthenticated } = useAuth();
+  const { tenantName, isAuthenticated, hasRole } = useAuth();
+  const mayManageIntegrations = canManageIntegrations(hasRole);
   // Smoke test for A.2.1b — confirms useEntities resolves through the NKZProvider QueryClient.
   // Not yet consumed by UI; logging is enough to verify gateway routing in production.
   const { data: parcelsForSmoke } = useEntities('AgriParcel', { limit: 1 });
@@ -243,7 +245,11 @@ const DataHubPageInner: React.FC = () => {
 
         <div className="flex-1 min-h-0 overflow-auto">
           {view === 'dashboard' && (
-            <DataHubDashboard ref={dashboardRef} initialTimeContext={defaultTimeContext()} />
+            <DataHubDashboard
+              ref={dashboardRef}
+              initialTimeContext={defaultTimeContext()}
+              canManageIntegrations={mayManageIntegrations}
+            />
           )}
           {view === 'catalog' && (
             // TODO(Phase 4): replace ['open'] with tenant entitlements from auth context

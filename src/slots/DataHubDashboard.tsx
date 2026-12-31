@@ -42,6 +42,7 @@ import { DataCanvasPanelMemo } from './panel/DataCanvasPanel';
 import { ExportModal } from './ExportModal';
 import { LoadWorkspaceModal } from './LoadWorkspaceModal';
 import { IntegrationsPanel } from './IntegrationsPanel';
+import { shownView, type MainView } from '../services/integrationsAccess';
 import { LabPanel } from './LabPanel';
 
 function normalizePanel(panel: DashboardPanel & { entityId?: string; attribute?: string }): DashboardPanel {
@@ -78,6 +79,8 @@ function toDatetimeLocalValue(iso: string): string {
 export interface DataHubDashboardProps {
   initialPanels?: DashboardPanel[];
   initialTimeContext: GlobalTimeContext;
+  /** Integrations view (access keys): only for administrators. Hidden unless true. */
+  canManageIntegrations?: boolean;
 }
 
 /** Imperative API so the host page can add a chart when the user picks an attribute in the tree. */
@@ -96,7 +99,7 @@ function isTimeRangeDetail(d: unknown): d is DataHubTimeRangeDetail {
 }
 
 export const DataHubDashboard = forwardRef<DataHubDashboardHandle, DataHubDashboardProps>(
-  function DataHubDashboard({ initialPanels = [], initialTimeContext }, ref) {
+  function DataHubDashboard({ initialPanels = [], initialTimeContext, canManageIntegrations = false }, ref) {
   const { t } = useTranslation('datahub');
   const [panels, setPanels] = useState<DashboardPanel[]>(() =>
     initialPanels.map((p) => normalizePanel(p as DashboardPanel & { entityId?: string; attribute?: string }))
@@ -108,7 +111,8 @@ export const DataHubDashboard = forwardRef<DataHubDashboardHandle, DataHubDashbo
   const [availablePlugins, setAvailablePlugins] = useState<Array<{ name: string; description: string }>>([]);
   const [activePanelId, setActivePanelId] = useState<string | null>(null);
   const [loadWorkspaceOpen, setLoadWorkspaceOpen] = useState(false);
-  const [mainView, setMainView] = useState<'canvas' | 'integrations' | 'lab'>('canvas');
+  const [wantedView, setMainView] = useState<MainView>('canvas');
+  const mainView = shownView(wantedView, canManageIntegrations);
   const [saveMessage, setSaveMessage] = useState<{
     text: string;
     type: 'success' | 'error' | 'info';
@@ -659,6 +663,7 @@ export const DataHubDashboard = forwardRef<DataHubDashboardHandle, DataHubDashbo
             >
               {t('integrations.canvasTab')}
             </button>
+            {canManageIntegrations && (
             <button
               type="button"
               onClick={() => setMainView('integrations')}
@@ -670,6 +675,7 @@ export const DataHubDashboard = forwardRef<DataHubDashboardHandle, DataHubDashbo
             >
               {t('integrations.integrationsTab')}
             </button>
+            )}
             <button
               type="button"
               onClick={() => setMainView('lab')}
